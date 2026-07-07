@@ -1,0 +1,11 @@
+<svg width="128" height="128" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimalist, premium geometric nano-banana design -->
+  <path d="M16 2.5C11.5 2.5 7.5 5.2 5.5 8.8C3.5 12.4 3.8 16.5 6.8 19C7.3 19.4 8 19.3 8.3 18.8C8.6 18.3 8.5 17.6 8 17.2C5.8 15.4 5.5 12.1 7 9.5C8.5 6.9 11.8 4.8 15.2 4.8C15.8 4.8 16.3 4.3 16.3 3.7C16.3 3 16.8 2.5 17.5 2.5C18.2 2.5 18.7 3 18.7 3.7C18.7 5.2 17.5 6.5 16 6.5C15.3 6.5 14.8 7 14.8 7.7C14.8 8.4 15.3 8.9 16 8.9C18.8 8.9 21.1 11.2 21.1 14C21.1 16.8 18.8 19.1 16 19.1C15.3 19.1 14.8 19.6 14.8 20.3C14.8 21 15.3 21.5 16 21.5C20.1 21.5 23.5 18.1 23.5 14C23.5 9.9 20.1 6.5 16 6.5" fill="url(#banana_gradient)" />
+  <defs>
+    <linearGradient id="banana_gradient" x1="5.5" y1="2.5" x2="23.5" y2="21.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#475569"/>
+    </linearGradient>
+  </defs>
+</svg>
