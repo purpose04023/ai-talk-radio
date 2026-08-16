@@ -257,8 +257,20 @@ export default function App() {
     });
     try {
       await signInWithPopup(auth, provider);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error signing in with Google:", err);
+      const code = err?.code || '';
+      if (code === 'auth/invalid-api-key' || code === 'auth/api-key-not-valid.invalid-api-key') {
+        alert("Google Sign-In is not configured with a valid Firebase API Key yet. Please provide your Firebase project credentials in firebase-applet-config.json.");
+      } else if (code === 'auth/unauthorized-domain') {
+        alert("This domain (ai-talk-radio-app.netlify.app) is not yet authorized in your Firebase Console. Please add this domain under Firebase Console -> Authentication -> Settings -> Authorized Domains.");
+      } else if (code === 'auth/popup-closed-by-user') {
+        // User closed popup, do nothing
+      } else if (code === 'auth/popup-blocked') {
+        alert("Sign-in popup was blocked by your browser. Please allow popups for this website and try again.");
+      } else {
+        alert(`Google Sign-In error: ${err.message || code || 'Unknown error'}`);
+      }
     }
   };
 
