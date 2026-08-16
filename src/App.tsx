@@ -4,7 +4,7 @@ import {
   Play, Pause, Volume2, Info, List, ChevronDown, ChevronUp, Sparkles, Settings2, Clock, Radio,
   TerminalSquare, CheckCircle2, Loader2, Bot, Download, Lock, Key, ShieldAlert, Check,
   HelpCircle, User, AlertCircle, RefreshCw, Trash2, ChevronLeft, Share2, Copy, ExternalLink, Globe,
-  Search, WifiOff, Library, Paperclip, X, Twitter, MessageCircle
+  Search, WifiOff, Library, Paperclip, X, Twitter, MessageCircle, Scale, Mail, FileText
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
@@ -12,7 +12,11 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { MOCK_SHOW, transformShow } from './data';
 import { Transcript } from './components/Transcript';
 import LandingPage from './components/LandingPage';
-import { saveUserShow, getUserShows, deleteUserShow, savePromptState, getPromptState } from './lib/clientDb';
+import { saveUserShow, getUserShows, deleteUserShow, savePromptState, getPromptState, saveConsentRecord, getLatestConsent, ConsentRecord } from './lib/clientDb';
+import { ConsentCheckboxes, ConsentState } from './components/ConsentCheckboxes';
+import { ConsentBanner } from './components/ConsentBanner';
+import { DataRightsModal } from './components/DataRightsModal';
+import { PrivacyNoticeModal } from './components/PrivacyNoticeModal';
 import NanoBananaLogo from './components/NanoBananaLogo';
 import WaveformAnalyzer from './components/WaveformAnalyzer';
 
@@ -213,6 +217,37 @@ export default function App() {
       setAuthLoading(false);
     });
     return () => unsubscribe();
+  }, []);
+
+  // --- DPDP ACT 2023 COMPLIANCE & CONSENT STATES ---
+  const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
+  const [privacyModalTab, setPrivacyModalTab] = useState<'privacy' | 'terms'>('privacy');
+  const [isDataRightsModalOpen, setIsDataRightsModalOpen] = useState(false);
+  const [consentState, setConsentState] = useState<ConsentState>({
+    aiProcessing: false,
+    accountQuota: false,
+    cloudSharing: false,
+    analytics: false,
+  });
+  const [showConsentError, setShowConsentError] = useState(false);
+
+  useEffect(() => {
+    const loadConsent = async () => {
+      try {
+        const latest = await getLatestConsent();
+        if (latest && !latest.withdrawn) {
+          setConsentState({
+            aiProcessing: latest.purposes.aiProcessing ?? false,
+            accountQuota: latest.purposes.accountQuota ?? false,
+            cloudSharing: latest.purposes.cloudSharing ?? false,
+            analytics: latest.purposes.analytics ?? false,
+          });
+        }
+      } catch (err) {
+        console.warn("Could not load consent record:", err);
+      }
+    };
+    loadConsent();
   }, []);
 
   const handleSignIn = async () => {
@@ -1278,6 +1313,29 @@ export default function App() {
     const m = overrideMood ?? targetMood;
     if (!p.trim()) return;
 
+    // Validate DPDP Act 2023 per-purpose consent
+    if (!consentState.aiProcessing || !consentState.accountQuota) {
+      setShowConsentError(true);
+      return;
+    }
+    setShowConsentError(false);
+
+    // Record affirmative consent to IndexedDB
+    try {
+      const record: ConsentRecord = {
+        id: `consent-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+        timestamp: new Date().toISOString(),
+        userId: auth.currentUser?.uid,
+        userEmail: auth.currentUser?.email || undefined,
+        noticeVersion: "DPDP-2026.1",
+        purposes: { ...consentState },
+        withdrawn: false,
+      };
+      await saveConsentRecord(record);
+    } catch (consentErr) {
+      console.warn("Could not save consent record to IndexedDB:", consentErr);
+    }
+
     if (quota && quota.remaining <= 0 && !IS_DEV) {
       return;
     }
@@ -1604,7 +1662,20 @@ export default function App() {
   }, [generationLogs, view, isScrolledToBottom]);
 
   if (view === 'landing') {
-    return <LandingPage onStart={() => setView('home')} />;
+    return (
+      <LandingPage
+        onStart={() => setView('home')}
+        onOpenPrivacyNotice={() => {
+          setPrivacyModalTab('privacy');
+          setIsPrivacyModalOpen(true);
+        }}
+        onOpenTerms={() => {
+          setPrivacyModalTab('terms');
+          setIsPrivacyModalOpen(true);
+        }}
+        onOpenDataRights={() => setIsDataRightsModalOpen(true)}
+      />
+    );
   }
 
   if (view === 'generating') {
@@ -2296,6 +2367,17 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* DPDP Act (India) Per-purpose Affirmative Consent Checkboxes */}
+                <ConsentCheckboxes
+                  consent={consentState}
+                  onChange={setConsentState}
+                  onOpenPrivacyNotice={() => {
+                    setPrivacyModalTab('privacy');
+                    setIsPrivacyModalOpen(true);
+                  }}
+                  showError={showConsentError}
+                />
+
                 {/* Sub-generation time & privacy guideline */}
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 text-[11px] text-white/30">
                   <div className="flex items-center gap-2 font-medium">
@@ -2469,6 +2551,89 @@ export default function App() {
               )))}
             </div>
           </section>
+
+          {/* Statutory DPDP Act Compliance & Grievance Footer */}
+          <footer className="border-t border-white/10 pt-10 pb-20 space-y-6 text-xs text-zinc-400 font-sans">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-white font-bold">
+                  <Radio className="w-4 h-4 text-blue-400" />
+                  <span className="uppercase tracking-wider text-xs">radio.agent</span>
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Autonomous AI talk radio network. Designed & created by <strong className="text-zinc-200">Sudheendra Sripada</strong>.
+                </p>
+                <div className="pt-1">
+                  <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded font-mono">
+                    DPDP Act (India) 2023 Compliant
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-bold text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Scale className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Statutory Rights & Governance</span>
+                </div>
+                <ul className="space-y-1.5 text-[11px]">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrivacyModalTab('privacy');
+                        setIsPrivacyModalOpen(true);
+                      }}
+                      className="text-zinc-400 hover:text-blue-400 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <Lock className="w-3 h-3 text-blue-400" />
+                      <span>Privacy Notice (Section 5 DPDP Act)</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrivacyModalTab('terms');
+                        setIsPrivacyModalOpen(true);
+                      }}
+                      className="text-zinc-400 hover:text-blue-400 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3 text-purple-400" />
+                      <span>Terms of Service & Data Duties (Sec 15)</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setIsDataRightsModalOpen(true)}
+                      className="text-emerald-400 hover:text-emerald-300 font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3 h-3" />
+                      <span>Data Principal Rights Portal (DSR/DPR)</span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-2 bg-white/[0.02] border border-white/5 p-3.5 rounded-2xl">
+                <div className="font-bold text-white uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Grievance Redressal Officer</span>
+                </div>
+                <div className="text-[10px] text-zinc-300 font-mono space-y-0.5">
+                  <div>Officer: <strong>Sudheendra Sripada</strong></div>
+                  <div>Email: <a href="mailto:privacy@radio.agent" className="text-blue-400 hover:underline">privacy@radio.agent</a></div>
+                  <div>Location: Bangalore, Karnataka, India</div>
+                  <div>Response SLA: 30-day statutory window</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-white/5 pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] text-zinc-500 font-mono">
+              <span>© 2026 AI Talk Radio. Owned by Sudheendra Sripada.</span>
+              <span>DPDP-NOTICE-2026.1 // GOVERNED UNDER INDIAN LAW</span>
+            </div>
+          </footer>
           </div>
         </div>
       </div>
@@ -3225,6 +3390,34 @@ export default function App() {
         onTimeUpdate={onTimeUpdate}
         onEnded={() => setIsPlaying(false)}
         className="hidden"
+      />
+
+      {/* DPDP Act 2023 Cookie & Tracker Consent Banner */}
+      <ConsentBanner
+        onOpenPrivacyNotice={() => {
+          setPrivacyModalTab('privacy');
+          setIsPrivacyModalOpen(true);
+        }}
+        onOpenDataRights={() => setIsDataRightsModalOpen(true)}
+      />
+
+      {/* DPDP Act 2023 Section 5 Privacy Notice & Terms Modal */}
+      <PrivacyNoticeModal
+        isOpen={isPrivacyModalOpen}
+        onClose={() => setIsPrivacyModalOpen(false)}
+        initialTab={privacyModalTab}
+        onOpenDataRights={() => {
+          setIsPrivacyModalOpen(false);
+          setIsDataRightsModalOpen(true);
+        }}
+      />
+
+      {/* DPDP Act 2023 Sections 11-14 Data Principal Rights Request Portal */}
+      <DataRightsModal
+        isOpen={isDataRightsModalOpen}
+        onClose={() => setIsDataRightsModalOpen(false)}
+        currentUser={currentUser ? { displayName: currentUser.displayName, email: currentUser.email, uid: currentUser.uid } : null}
+        onSignOut={handleSignOut}
       />
 
 
