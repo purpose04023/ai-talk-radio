@@ -7,7 +7,7 @@ interface WaveformAnalyzerProps {
 }
 
 export default function WaveformAnalyzer({ isPlaying, playbackSpeed = 1 }: WaveformAnalyzerProps) {
-  const [bars, setBars] = useState<number[]>(new Array(24).fill(4));
+  const [bars, setBars] = useState<number[]>(new Array(16).fill(4));
   const animationRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -24,13 +24,13 @@ export default function WaveformAnalyzer({ isPlaying, playbackSpeed = 1 }: Wavef
         // High-fidelity procedural audio spectrum analyzer
         const newBars = bars.map((prevHeight, i) => {
           const speedFactor = 0.006 * playbackSpeed;
-          const wave1 = Math.sin(timestamp * speedFactor + i * 0.45) * 12;
-          const wave2 = Math.cos(timestamp * speedFactor * 1.6 - i * 0.8) * 8;
-          const noise = Math.sin(timestamp * speedFactor * 3.5 + i * 1.2) * 5;
+          const wave1 = Math.sin(timestamp * speedFactor + i * 0.5) * 10;
+          const wave2 = Math.cos(timestamp * speedFactor * 1.6 - i * 0.9) * 6;
+          const noise = Math.sin(timestamp * speedFactor * 3.5 + i * 1.2) * 4;
           
-          const amplitude = 18 + wave1 + wave2 + noise;
+          const amplitude = 14 + wave1 + wave2 + noise;
           const multiplier = i % 3 === 0 ? 0.95 : i % 2 === 0 ? 0.8 : 0.65;
-          const height = Math.max(4, Math.min(36, amplitude * multiplier));
+          const height = Math.max(3, Math.min(26, amplitude * multiplier));
           
           return prevHeight + (height - prevHeight) * 0.28;
         });
@@ -38,7 +38,7 @@ export default function WaveformAnalyzer({ isPlaying, playbackSpeed = 1 }: Wavef
       } else {
         // Ambient resting wave state when paused
         const newBars = bars.map((prevHeight, i) => {
-          const restHeight = 4 + Math.sin(timestamp * 0.001 + i * 0.5) * 2;
+          const restHeight = 3 + Math.sin(timestamp * 0.001 + i * 0.5) * 1.5;
           return prevHeight + (restHeight - prevHeight) * 0.1;
         });
         setBars(newBars);
@@ -57,12 +57,12 @@ export default function WaveformAnalyzer({ isPlaying, playbackSpeed = 1 }: Wavef
   }, [isPlaying, bars, playbackSpeed]);
 
   return (
-    <div className="flex items-end gap-[2px] h-9 px-2 shrink-0 select-none pointer-events-none" id="audio-waveform-analyzer">
+    <div className="flex items-end gap-[2px] h-7 px-1 shrink-0 select-none pointer-events-none overflow-hidden" id="audio-waveform-analyzer">
       {bars.map((height, i) => {
         const barColor = isPlaying
-          ? i < 8 
+          ? i < 5 
             ? 'bg-gradient-to-t from-blue-600 via-indigo-500 to-indigo-400' 
-            : i < 16 
+            : i < 11 
               ? 'bg-gradient-to-t from-indigo-600 via-purple-500 to-pink-500' 
               : 'bg-gradient-to-t from-pink-600 via-rose-500 to-amber-400'
           : 'bg-zinc-700/60';

@@ -2956,10 +2956,10 @@ export default function App() {
                 </button>
 
                 {/* Progress & Metadata */}
-                <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5 md:gap-2.5 px-1 md:px-6">
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 text-left">
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2 max-w-full">
+                <div className="flex-1 min-w-0 flex flex-col justify-center gap-1 md:gap-2 px-1 md:px-4 overflow-hidden">
+                  <div className="flex items-center justify-between gap-3 text-left w-full min-w-0">
+                    <div className="flex flex-col min-w-0 flex-1 overflow-hidden">
+                      <div className="flex items-center gap-2 max-w-full min-w-0">
                         <span className="text-white text-xs md:text-sm tracking-wider font-extrabold uppercase truncate block">
                           {selectedShow.title}
                         </span>
@@ -2977,9 +2977,9 @@ export default function App() {
                       </span>
                     </div>
 
-                    {/* Waveform Analyzer (Highly visual and reactive) */}
-                    <div className="hidden sm:block">
-                      <WaveformAnalyzer isPlaying={isPlaying} audioRef={audioRef} playbackSpeed={playbackSpeed} />
+                    {/* Waveform Analyzer (Cleanly positioned with shrink-0) */}
+                    <div className="hidden lg:flex items-center shrink-0">
+                      <WaveformAnalyzer isPlaying={isPlaying} playbackSpeed={playbackSpeed} />
                     </div>
                   </div>
 
