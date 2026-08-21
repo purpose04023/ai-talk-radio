@@ -19,6 +19,7 @@ import { DataRightsModal } from './components/DataRightsModal';
 import { PrivacyNoticeModal } from './components/PrivacyNoticeModal';
 import NanoBananaLogo from './components/NanoBananaLogo';
 import WaveformAnalyzer from './components/WaveformAnalyzer';
+import { generateClientSideShow } from './lib/clientShowGenerator';
 
 export const isFirebaseAuthEnabled = Boolean(
   firebaseConfig?.apiKey &&
@@ -1323,46 +1324,99 @@ export default function App() {
         uploadedFilesCount: uploadedFiles.length
       });
 
-      const response = await fetch('/api/generate-show', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          topic: p,
-          duration: d,
-          mood: m,
-          generationId,
-          uploadedFiles
-        }),
-        signal: abortControllerRef.current.signal
-      });
+      let isServerStreamActive = false;
+      let response: Response | null = null;
 
-      console.log("[Client] Server response received. Status code:", response.status, "Status Text:", response.statusText);
+      try {
+        response = await fetch('/api/generate-show', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            topic: p,
+            duration: d,
+            mood: m,
+            generationId,
+            uploadedFiles
+          }),
+          signal: abortControllerRef.current.signal
+        });
 
-      if (response.status === 429) {
-        const errData = await response.json().catch(() => ({}));
-        console.warn("[Client] Received 429 too many requests. Payload:", errData);
-        setIsGenerating(false);
-        setView('home');
-        setGenerationLogs(prev => [...prev, {
-          id: Math.random().toString(),
-          timestamp: new Date().toISOString().split('T')[1].split('.')[0],
-          type: 'error',
-          content: errData.error || "Generation limit exceeded. Please try again tomorrow."
-        }]);
-        refreshQuota();
-        return;
+        if (response.status === 429) {
+          const errData = await response.json().catch(() => ({}));
+          console.warn("[Client] Received 429 too many requests. Payload:", errData);
+          setIsGenerating(false);
+          setView('home');
+          setGenerationLogs(prev => [...prev, {
+            id: Math.random().toString(),
+            timestamp: new Date().toISOString().split('T')[1].split('.')[0],
+            type: 'error',
+            content: errData.error || "Generation limit exceeded. Please try again tomorrow."
+          }]);
+          refreshQuota();
+          return;
+        }
+
+        if (response.ok && response.body) {
+          isServerStreamActive = true;
+        }
+      } catch (fetchErr: any) {
+        if (fetchErr.name === 'AbortError') throw fetchErr;
+        console.warn("[Client] Node server endpoint unavailable, switching to in-browser generation:", fetchErr);
       }
 
-      if (!response.ok) {
-        console.error("[Client] Non-2xx response. Throwing error.");
-        throw new Error(`API Error: ${response.status}`);
+      if (!isServerStreamActive) {
+        // Run In-Browser Client-Side Generation Engine
+        console.log("[Client] Running in-browser show generator fallback...");
+        const durationMins = parseInt(d, 10) || 3;
+        const clientShow = await generateClientSideShow({
+          topic: p,
+          durationMinutes: durationMins,
+          mood: m,
+          onLog: (ev) => {
+            const timestamp = new Date().toISOString().split('T')[1].split('.')[0];
+            if (ev.type === 'tool_call') {
+              setGenerationLogs(prev => [...prev, { id: Math.random().toString(), timestamp, type: 'tool_call', name: ev.name, args: ev.args }]);
+            } else if (ev.type === 'tool_result') {
+              setGenerationLogs(prev => [...prev, { id: Math.random().toString(), timestamp, type: 'tool_result', name: ev.name, result: ev.result }]);
+            } else if (ev.type === 'thinking' || ev.type === 'text') {
+              setGenerationLogs(prev => [...prev, { id: Math.random().toString(), timestamp, type: ev.type, content: ev.text || ev.content }]);
+            } else {
+              setGenerationLogs(prev => [...prev, { id: Math.random().toString(), timestamp, type: 'info', content: ev.content }]);
+            }
+          },
+          onStage: (stage) => setCurrentStage(stage),
+          signal: abortControllerRef.current?.signal
+        });
+
+        generatedShow = clientShow;
+        setUploadedFiles([]);
+        setFileUploadError(null);
+
+        // Save generated show to IndexedDB
+        try {
+          await saveUserShow(clientShow);
+          console.log("[Client] Saved client-generated show to clientDb.");
+        } catch (dbErr) {
+          console.warn("[Client] Could not save show to IndexedDB:", dbErr);
+        }
+
+        setLibrary(prev => {
+          const filtered = prev.filter(s => s.title !== clientShow.title);
+          return [clientShow, ...filtered];
+        });
+
+        setSelectedShow(clientShow);
+        setCurrentStage('Broadcast Ready!');
+        setGenerationComplete(true);
+        setIsGenerating(false);
+        return;
       }
 
       // Successfully connected to generator stream, clear input documents
       setUploadedFiles([]);
       setFileUploadError(null);
 
-      const reader = response.body?.getReader();
+      const reader = response!.body?.getReader();
       if (!reader) {
         console.error("[Client] Response is ok but body reader is null.");
         throw new Error("No response body");
