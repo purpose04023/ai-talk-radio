@@ -20,8 +20,14 @@ import { PrivacyNoticeModal } from './components/PrivacyNoticeModal';
 import NanoBananaLogo from './components/NanoBananaLogo';
 import WaveformAnalyzer from './components/WaveformAnalyzer';
 
-const firebaseApp = initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
+export const isFirebaseAuthEnabled = Boolean(
+  firebaseConfig?.apiKey &&
+  !firebaseConfig.apiKey.includes('remixed-') &&
+  firebaseConfig.apiKey.startsWith('AIza')
+);
+
+const firebaseApp = isFirebaseAuthEnabled ? initializeApp(firebaseConfig) : null;
+const auth = firebaseApp ? getAuth(firebaseApp) : null;
 const IS_DEV = !!(import.meta as any).env?.DEV;
 // Dynamically generate the direct published/deployed link for sharing,
 // completely bypassing the AI Studio editor/builder frame to ensure immediate end-user playback for colleagues
@@ -212,11 +218,15 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
+    if (auth) {
+      const unsubscribe = onAuthStateChanged(auth, (user) => {
+        setCurrentUser(user);
+        setAuthLoading(false);
+      });
+      return () => unsubscribe();
+    } else {
       setAuthLoading(false);
-    });
-    return () => unsubscribe();
+    }
   }, []);
 
   // --- DPDP ACT 2023 COMPLIANCE & CONSENT STATES ---
@@ -251,6 +261,10 @@ export default function App() {
   }, []);
 
   const handleSignIn = async () => {
+    if (!isFirebaseAuthEnabled || !auth) {
+      alert("Google Sign-In requires your Firebase project credentials. You are currently in Studio Creator Mode with unrestricted generation!");
+      return;
+    }
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({
       prompt: 'select_account'
@@ -275,6 +289,10 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    if (!auth) {
+      setCurrentUser(null);
+      return;
+    }
     try {
       await signOut(auth);
     } catch (err) {
@@ -285,7 +303,7 @@ export default function App() {
   const refreshQuota = async () => {
     try {
       const headers: Record<string, string> = {};
-      if (auth.currentUser) {
+      if (auth?.currentUser) {
         try {
           const token = await auth.currentUser.getIdToken();
           headers['Authorization'] = `Bearer ${token}`;
@@ -1227,7 +1245,7 @@ export default function App() {
 
   const handleGenerate = async (e?: React.FormEvent, overridePrompt?: string, overrideDuration?: string, overrideMood?: string) => {
     if (e) e.preventDefault();
-    if (!auth.currentUser && !IS_DEV) {
+    if (isFirebaseAuthEnabled && !auth?.currentUser && !IS_DEV) {
       await handleSignIn();
       return;
     }
@@ -1248,8 +1266,8 @@ export default function App() {
       const record: ConsentRecord = {
         id: `consent-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
         timestamp: new Date().toISOString(),
-        userId: auth.currentUser?.uid,
-        userEmail: auth.currentUser?.email || undefined,
+        userId: auth?.currentUser?.uid,
+        userEmail: auth?.currentUser?.email || undefined,
         noticeVersion: "DPDP-2026.1",
         purposes: { ...consentState },
         withdrawn: false,
@@ -1259,7 +1277,7 @@ export default function App() {
       console.warn("Could not save consent record to IndexedDB:", consentErr);
     }
 
-    if (quota && quota.remaining <= 0 && !IS_DEV) {
+    if (quota && quota.remaining <= 0 && isFirebaseAuthEnabled && !IS_DEV) {
       return;
     }
 
@@ -1288,7 +1306,7 @@ export default function App() {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (auth.currentUser) {
+      if (auth?.currentUser) {
         try {
           const token = await auth.currentUser.getIdToken();
           headers['Authorization'] = `Bearer ${token}`;
@@ -2030,7 +2048,7 @@ export default function App() {
                 )}
               </div>
 
-              {!IS_DEV && (authLoading || currentUser) ? (
+              {isFirebaseAuthEnabled && (authLoading || currentUser) ? (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 flex-1 justify-end">
                   <div className="flex items-center gap-3 justify-between sm:justify-end">
                     {authLoading ? (
@@ -2083,9 +2101,9 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="flex items-center justify-center sm:justify-end gap-2 text-white/30 font-mono text-[9px] font-bold tracking-widest uppercase">
-                  <Radio className="w-3.5 h-3.5 text-blue-400" />
-                  <span>PREVIEW MODE ACTIVE</span>
+                <div className="flex items-center justify-center sm:justify-end gap-2 text-white/60 font-mono text-[9px] font-bold tracking-widest uppercase bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-full backdrop-blur-md">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>STUDIO CREATOR MODE (ACTIVE)</span>
                 </div>
               )}
             </header>
@@ -2243,7 +2261,7 @@ export default function App() {
                       </div>
 
                       {/* Right action button */}
-                      {!currentUser && !IS_DEV ? (
+                      {isFirebaseAuthEnabled && !currentUser && !IS_DEV ? (
                         <button
                           type="button"
                           onClick={handleSignIn}
@@ -2260,7 +2278,7 @@ export default function App() {
                       ) : (
                         <button
                           type="submit"
-                          disabled={isGenerating || isOffline || (quota && quota.remaining <= 0 && !IS_DEV)}
+                          disabled={isGenerating || isOffline || (quota && quota.remaining <= 0 && isFirebaseAuthEnabled && !IS_DEV)}
                           className="px-6 py-2 bg-white text-black hover:bg-zinc-200 disabled:opacity-50 disabled:hover:bg-white rounded-full font-bold uppercase tracking-wider text-[11px] transition-all inline-flex items-center justify-center gap-2 group cursor-pointer shadow-lg shadow-black/30"
                         >
                           {isOffline ? (
