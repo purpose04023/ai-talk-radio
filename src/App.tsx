@@ -475,108 +475,14 @@ export default function App() {
   };
 
   const audioRef = useRef<HTMLAudioElement>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const compressorNodeRef = useRef<DynamicsCompressorNode | null>(null);
-  const isNormalizerConnectingRef = useRef<boolean>(false);
 
-  const initAudioNormalization = () => {
-    if (typeof window === 'undefined') return;
-    if (audioContextRef.current) {
-      if (audioContextRef.current.state === 'suspended') {
-        audioContextRef.current.resume().catch(err => {
-          console.warn("[Audio Normalizer] Resume context failed:", err);
-        });
-      }
-      return;
+  // Sync volume & playback rate to native audio element
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = volume;
+      audioRef.current.playbackRate = playbackSpeed;
     }
-    if (!audioRef.current || isNormalizerConnectingRef.current) return;
-    isNormalizerConnectingRef.current = true;
-
-    try {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioContextClass) {
-        console.warn("[Audio Normalizer] Web Audio API is not supported in this browser.");
-        return;
-      }
-      const ctx = new AudioContextClass();
-      const source = ctx.createMediaElementSource(audioRef.current);
-      
-      // Create a dynamics compressor for leveling
-      const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-24, ctx.currentTime);
-      compressor.knee.setValueAtTime(30, ctx.currentTime);
-      compressor.ratio.setValueAtTime(12, ctx.currentTime);
-      compressor.attack.setValueAtTime(0.003, ctx.currentTime);
-      compressor.release.setValueAtTime(0.25, ctx.currentTime);
-      
-      // Create a GainNode for auto-normalization / master gain
-      const gainNode = ctx.createGain();
-      gainNode.gain.setValueAtTime(1.0, ctx.currentTime);
-
-      // We can also add an AnalyserNode to calculate the input level and dynamically adjust gain
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-
-      // Connect source -> compressor -> gainNode -> analyser -> destination
-      source.connect(compressor);
-      compressor.connect(gainNode);
-      gainNode.connect(analyser);
-      analyser.connect(ctx.destination);
-
-      audioContextRef.current = ctx;
-      sourceNodeRef.current = source;
-      gainNodeRef.current = gainNode;
-      compressorNodeRef.current = compressor;
-
-      // Keep measuring average volume in a loop to perform real-time normalization / AGC
-      const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
-      
-      const normalizeVolume = () => {
-        if (!audioContextRef.current) return;
-        if (audioContextRef.current.state === 'suspended') {
-          requestAnimationFrame(normalizeVolume);
-          return;
-        }
-        analyser.getByteFrequencyData(dataArray);
-        
-        // Calculate average level
-        let sum = 0;
-        for (let i = 0; i < bufferLength; i++) {
-          sum += dataArray[i];
-        }
-        const avg = sum / bufferLength; // 0 to 255
-        const normalizedVal = avg / 255; // 0 to 1
-
-        if (normalizedVal > 0.01) {
-          // Dynamic normalization target level (around 0.45)
-          const targetLevel = 0.45;
-          const currentGain = gainNode.gain.value;
-          // Calculate the discrepancy
-          const diff = targetLevel / normalizedVal;
-          // Slowly interpolate gain to target (to avoid abrupt volume pumping)
-          // Limit target gain range to prevent extreme amplification of silence
-          const targetGain = Math.max(0.3, Math.min(2.5, diff));
-          const nextGain = currentGain + (targetGain - currentGain) * 0.05;
-          gainNode.gain.setValueAtTime(nextGain, ctx.currentTime);
-        } else {
-          // Reset gain to 1.0 when there is silence
-          gainNode.gain.setValueAtTime(1.0, ctx.currentTime);
-        }
-        
-        requestAnimationFrame(normalizeVolume);
-      };
-      
-      requestAnimationFrame(normalizeVolume);
-      console.log("[Audio Normalizer] Unified playback engine normalization & gain processor active.");
-    } catch (err) {
-      console.warn("[Audio Normalizer] Failed to initialize Web Audio AGC:", err);
-    } finally {
-      isNormalizerConnectingRef.current = false;
-    }
-  };
+  }, [volume, playbackSpeed, selectedShow]);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -591,11 +497,6 @@ export default function App() {
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(err => {
-          console.warn("[Audio Normalizer] Failed to close audio context:", err);
-        });
       }
     };
   }, []);
@@ -1076,11 +977,25 @@ export default function App() {
       if (audioRef.current) {
         if (isPlaying) {
           audioRef.current.pause();
+          setIsPlaying(false);
         } else {
-          initAudioNormalization();
-          audioRef.current.play();
+          audioRef.current.volume = volume;
+          audioRef.current.playbackRate = playbackSpeed;
+          const playPromise = audioRef.current.play();
+          if (playPromise !== undefined) {
+            playPromise
+              .then(() => {
+                setIsPlaying(true);
+              })
+              .catch((err) => {
+                console.warn("Direct MP3 play failed or autoplay policy restricted, falling back to TTS:", err);
+                setIsPlaying(true);
+                speakCurrentSegment(currentTime);
+              });
+          } else {
+            setIsPlaying(true);
+          }
         }
-        setIsPlaying(!isPlaying);
       }
     }
   };
@@ -1200,10 +1115,6 @@ export default function App() {
       if (audioRef.current) {
         audioRef.current.currentTime = time;
         setCurrentTime(time);
-        if (!isPlaying) {
-          audioRef.current.play();
-          setIsPlaying(true);
-        }
       }
     }
   };
